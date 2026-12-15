@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Data pipeline{% endblock %}
+{% macro sample(frame) %}
+<div class="scroll">
+<table class="sample">
+  <thead><tr>{% for key in frame.columns %}<th>{{ key }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for row in frame.itertuples(index=False, name=None) %}
+    <tr>{% for value in row %}<td>{{ "—" if value is none or value == "" or value != value else value }}</td>{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+{% block content %}
+<h1>Data pipeline</h1>
+<p>{{ totals.start }} to {{ totals.end }} · Daily CSV files: {{ totals.files }} · Missing dates: {{ totals.gaps }}</p>
+<h2>1. Original files</h2>
+<p>We read {{ "{:,}".format(totals.raw_rows) }} original rows and checked all {{ totals["columns"] }} distinct source fields for blank cells. We found {{ "{:,}".format(totals.blanks) }} blanks. {{ totals.empty_fields }} fields were empty in every file that included them. Different drives can report different sensors.</p>
+<details>
+  <summary>Daily files and row counts</summary>
+  {{ sample(files) }}
+</details>
+<details>
+  <summary>All original fields, blank counts and first observed row</summary>
+  <p>Each field has a row count for the files that include it. The last column shows its value in the first row of the first file that contains it.</p>
+  {{ sample(fields) }}
+</details>
+<h2>2. Fields used for analysis</h2>
+<p>After the full column check, we select eight fields. These examples come from the first date. A dash means missing and a recorded zero stays visible.</p>
+{{ sample(before) }}
+<h2>3. Cleaning decisions</h2>
+<p>Rows can appear in several checks. The first failure day stays in the comparison. Later records remain available in Parquet.</p>
+<div class="scroll">
+<table class="steps">
+<thead><tr><th>Check</th><th>Rows</th><th>Decision</th></tr></thead>
+<tbody>
+{% for name, count, action in steps.itertuples(index=False, name=None) %}
+<tr><td>{{ name }}</td><td>{{ "{:,}".format(count|int) }}</td><td>{{ action }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+<h2>4. Cleaned Parquet files</h2>
+<p>After {{ "{:,}".format(totals.raw_rows-totals.cleaned) }} row exclusions, {{ "{:,}".format(totals.cleaned) }} records remain. Here are the same examples after cleaning.</p>
+{{ sample(after) }}
+<h2>5. SQLite and the dashboard</h2>
+<p>Polars selects eight columns and leaves out {{ "{:,}".format(totals.cleaned-totals.drive_days) }} observations after a drive’s first failure. All capacities qualify.</p>
+<p>SQLite holds <strong>{{ "{:,}".format(totals.drive_days) }} drive-days</strong> from {{ "{:,}".format(totals.drives) }} drives. The source has {{ totals.raw_flags }} failure flags. We counted {{ totals.failures }} first failures.</p>
+<a href="/">View dashboard</a>
+{% endblock %}

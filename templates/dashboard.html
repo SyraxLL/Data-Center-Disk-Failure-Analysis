@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% macro breakdown(frame, label, open_default=False, show_all_rates=False) %}
+<details{% if open_default %} open{% endif %}>
+  <summary>{{ label }} data</summary>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>{{ label }}</th><th>Drive-days</th><th>Failures</th><th>Per 100k</th></tr></thead>
+    <tbody>
+    {% for group, days, failures, rate in frame.itertuples(index=False, name=None) %}
+    <tr>
+      <td>{% if label == "Hours" %}{{ "{:,.0f}".format(group) }}–{{ "{:,.0f}".format(group+9999) }}{% elif label == "Capacity" %}{{ "{:g}".format(group) }} TB{% else %}{{ group }}{% endif %}</td>
+      <td>{{ "{:,}".format(days) }}</td><td>{{ failures }}</td>
+      <td>{{ "%.2f"|format(rate) if show_all_rates or days >= threshold else "Low sample" }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+{% endmacro %}
+{% block content %}
+<h1>Disk failure analysis</h1>
+<p>Backblaze data centers, {{ totals.start }} to {{ totals.end }}. All capacities are included. We count each drive once per observed day through its first recorded failure.</p>
+<dl>
+  <div><dt>Unique drives</dt><dd>{{ "{:,.0f}".format(totals.drives) }}</dd></div>
+  <div><dt>Drive-days</dt><dd>{{ "{:,.0f}".format(totals.drive_days) }}</dd></div>
+  <div><dt>Failures</dt><dd>{{ totals.failures|int }}</dd></div>
+  <div><dt>Failures per 100k drive-days</dt><dd>{{ "%.2f"|format(totals.per_100k) }}</dd></div>
+</dl>
+<div class="heading">
+  <h2>Brand and capacity</h2>
+  <nav aria-label="Comparison measure">
+    <a href="/?view=rate" {% if metric == "per_100k" %}aria-current="true"{% endif %}>Rate per 100k</a>
+    <a href="/?view=count" {% if metric == "failures" %}aria-current="true"{% endif %}>Failure count</a>
+  </nav>
+</div>
+{% if metric == "per_100k" %}
+<p>Rates use observed drive-days. All brands are shown. Capacity groups below {{ "{:,}".format(threshold) }} drive-days appear only in the tables and count view.</p>
+{% else %}
+<p>The count view shows all brands and capacity groups. A larger fleet can record more failures even when its rate is lower.</p>
+{% endif %}
+<section class="grid">
+  <article>
+    <h3>By brand</h3>
+    <img src="data:image/png;base64,{{ charts[0] }}" alt="Horizontal bars comparing brands. Values are in the brand table below.">
+    {{ breakdown(brands, "Brand", open_default=True, show_all_rates=True) }}
+  </article>
+  <article>
+    <h3>By capacity</h3>
+    <img src="data:image/png;base64,{{ charts[1] }}" alt="Horizontal bars by decimal terabyte capacity. Values are in the table below.">
+    {{ breakdown(sizes, "Capacity") }}
+  </article>
+</section>
+<h2>When did drives fail?</h2>
+<section class="grid">
+  <article>
+    <h3>Daily failures</h3><p>First failures by date. A gap means no observations.</p>
+    <img src="data:image/png;base64,{{ charts[2] }}" alt="Daily number of recorded first failures">
+  </article>
+  <article>
+    <h3>Power-on hours at failure</h3><p>Failures by thousands of recorded hours</p>
+    <img src="data:image/png;base64,{{ charts[3] }}" alt="Distribution of recorded power-on hours on failure days">
+    {{ breakdown(hours, "Hours") }}
+  </article>
+</section>
+<p>Hour comparisons use {{ "{:,.0f}".format(totals.hours_seen) }} measured drive-days. The histogram counts failures. The hours table also shows rates for each band.</p>
+<h2>What did SMART 197 report?</h2>
+<p>On {{ "{:,}".format(totals.drive_days - totals.pending_seen) }} drive-days this reading was missing. A blank cell tells us nothing about the number of pending sectors. We keep it separate from zero.</p>
+{{ breakdown(pending, "Reading") }}
+<p>We also recorded {{ "{:,}".format(totals.temperatures_seen) }} SMART 194 readings. Sensor support, drive age and workload vary by model. The charts describe this period and cannot predict the next failure.</p>
+{% endblock %}
